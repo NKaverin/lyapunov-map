@@ -1,7 +1,6 @@
-#include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
+#include <iostream>
 #include <limits>
 #include <vector>
 
@@ -11,10 +10,11 @@
 #include "image.hpp"
 #include "reference.hpp"
 #include "systems.hpp"
+#include "timer.hpp"
 
 void check(cudaError_t result, const char* what) {
 	if (result != cudaSuccess) {
-		std::printf("%s failed: %s\n", what, cudaGetErrorString(result));
+		std::cerr << what << " failed: " << cudaGetErrorString(result) << "\n";
 		std::exit(1);
 	}
 }
@@ -66,14 +66,14 @@ bool write_png(const char* filename, Grid grid, const std::vector<double>& expon
 int main() {
 	int count = 0;
 	check(cudaGetDeviceCount(&count), "cudaGetDeviceCount");
-	std::printf("devices %d\n", count);
+	std::cout << "devices " << count << "\n";
 
 	cudaDeviceProp props;
 	check(cudaGetDeviceProperties(&props, 0), "cudaGetDeviceProperties");
-	std::printf("name %s\n", props.name);
-	std::printf("compute capability %d.%d\n", props.major, props.minor);
-	std::printf("memory %zu MB\n", props.totalGlobalMem / (1024 * 1024));
-	std::printf("warp size %d\n", props.warpSize);
+	std::cout << "name " << props.name << "\n";
+	std::cout << "compute capability " << props.major << ", " << props.minor << "\n";
+	std::cout << "memory " << props.totalGlobalMem / (1024 * 1024) << "\n";
+	std::cout << "warp size " << props.warpSize << "\n";
 
 	const int samples = 1024;
 	const int steps = 100000;
@@ -114,9 +114,9 @@ int main() {
 			++sign_differs;
 		}
 	}
-	std::printf("gpu r==4 %f\n", exponents[samples - 1]);
-	std::printf("largest difference %g at r=%f\n", worst, worst_r);
-	std::printf("sign differs at %d of %d\n", sign_differs, samples);
+	std::cout << "gpu r==4 " << exponents[samples - 1] << "\n";
+	std::cout << "largest difference " << worst << " at " << worst_r << "\n";
+	std::cout << "sign differs at " << sign_differs << " of " << samples << "\n";
 
 	// Henon
 	double* device_point = nullptr;
@@ -126,7 +126,7 @@ int main() {
 	double point = 0.0;
 	check(cudaMemcpy(&point, device_point, sizeof(double), cudaMemcpyDeviceToHost), "copy pont");
 	check(cudaFree(device_point), "cudaFree point");
-	std::printf("henon 1.4 0.3 gpu %f cpu %f\n", point, plane_exponent(Henon{ 1.4, 0.3 }, 100000));
+	std::cout << "henon 1.4 0.3 gpu " << point << " cpu " << plane_exponent(Henon{1.4, 0.3}, 100000) << "\n";
 	// The same plane as henon_map
 	const Grid plane{ 0.0, 2.0, -0.5, 0.5, 768, 384 };
 	const int pixels = plane.width * plane.height;
@@ -135,25 +135,25 @@ int main() {
 
 	const dim3 tile(16, 16);
 	const dim3 tiles((plane.width + tile.x - 1) / tile.x, (plane.height + tile.y - 1) / tile.y);
-	const auto gpu_start = std::chrono::steady_clock::now();
+	const auto gpu_start = seconds_start();
 	henon_map_kernel <<<tiles, tile >>> (plane, 1000, device_map);
 	check(cudaGetLastError(), "map launch");
 	check(cudaDeviceSynchronize(), "map run");
-	const std::chrono::duration<double> gpu_time = std::chrono::steady_clock::now() - gpu_start;
+	const double gpu_time = seconds_since(gpu_start);
 	
 	std::vector<double> gpu_map(pixels);
 	check(cudaMemcpy(gpu_map.data(), device_map, pixels * sizeof(double), cudaMemcpyDeviceToHost), "copy map");
 	check(cudaFree(device_map), "cudaFree map");
 
-	const auto cpu_start = std::chrono::steady_clock::now();
+	const auto cpu_start = seconds_start();
 	std::vector<double> cpu_map(pixels);
 	for (int py = 0; py < plane.height; ++py) {
 		for (int px = 0; px < plane.width; ++px) {
 			cpu_map[py * plane.width + px] = plane_exponent(Henon{ plane.a_at(px), plane.b_at(py) }, 1000);
 		}
 	}
-	const std::chrono::duration<double> cpu_time = std::chrono::steady_clock::now() - cpu_start;
-	std::printf("map gpu %f s cpu %f s\n", gpu_time.count(), cpu_time.count());
+	const double cpu_time = seconds_since(cpu_start);
+	std::cout << "map gpu " << gpu_time << " cpu " << cpu_time << "\n";
 
 	// Px by px
 	int identical = 0;
@@ -184,13 +184,13 @@ int main() {
 			map_worst = std::abs(gpu - cpu);
 		}
 	}
-	std::printf("pixels %d identical %d\n", pixels, identical);
-	std::printf("escape differs %d sign differs %d\n", escape_differs, map_sign_differs);
-	std::printf("largest difference %g\n", map_worst);
+	std::cout << "pixels " << pixels <<" identical " << identical << "\n";
+	std::cout << "escape differs " << escape_differs << " sign differs " << map_sign_differs << "\n";
+	std::cout << "largest difference " << map_worst << "\n";
 	if (!write_png("henon_map_gpu.png", plane, gpu_map) || !write_png("henon_mismatch.png", plane, mismatch)) {
-		std::printf("could not write the PNGs\n");
+		std::cerr << "could not write the PNGs\n";
 		return 1;
 	}
-	std::printf("wrote_henon_map_gpu.png and henon_mismatch.png\n");
+	std::cout << "wrote_henon_map_gpu.png and henon_mismatch.png\n";
 	return 0;
 }

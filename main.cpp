@@ -1,4 +1,3 @@
-#include <chrono>
 #include <cmath>
 #include <numbers>
 #include <iostream>
@@ -11,16 +10,7 @@
 #include "reference.hpp"
 #include "image.hpp"
 #include "systems.hpp"
-
-auto seconds_start() {
-	const auto start = std::chrono::steady_clock::now();
-	return start;
-}
-
-double seconds_since(std::chrono::steady_clock::time_point start) {
-	const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
-	return elapsed.count();
-}
+#include "timer.hpp"
 
 // Test image
 bool write_gradient() {
